@@ -57,6 +57,11 @@ class InitConfig(unittest.TestCase):
         self.assertEqual(self.config.read_text(), TEMPLATE)
         self.assertIn("first run", result.stdout)
 
+    def test_first_run_leaves_the_config_editable_by_the_operator(self):
+        self.run_script()
+        mode = self.config.stat().st_mode & 0o777
+        self.assertEqual(mode, 0o666)
+
     def test_first_run_does_not_call_the_server(self):
         self.run_script()
         self.assertFalse(self.calls.exists())

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "voicekit-py"
-version = "0.1.1"
+version = "0.1.2    "
 description = "Python SDK for the Voicekit voice-agent server"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -27,9 +27,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/festuskipkoech/voicekit"
-Repository = "https://github.com/festuskipkoech/voicekit"
-Issues = "https://github.com/festuskipkoech/voicekit/issues"
+Homepage = "https://github.com/festuskipkoech/voice-kit"
+Repository = "https://github.com/festuskipkoech/voice-kit"
+Issues = "https://github.com/festuskipkoech/voice-kit/issues"
 
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff>=0.9"]

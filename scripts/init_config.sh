@@ -57,6 +57,8 @@ echo ""
 mkdir -p "$(dirname "$CONFIG_PATH")"
 chmod 777 "$(dirname "$CONFIG_PATH")"
 cp "$TEMPLATE_PATH" "$CONFIG_PATH"
+# The container runs as root; the operator edits this file as themselves.
+chmod 666 "$CONFIG_PATH"
 
 echo "[config-init] done."
 exit 0
