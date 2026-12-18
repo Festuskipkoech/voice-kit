@@ -23,10 +23,10 @@ FROM chef AS builder
 
 COPY --from=planner /build/recipe.json recipe.json
 
-RUN cargo chef cook --release --recipe-path recipe.json
+RUN cargo chef cook --release --package voicekit-server --recipe-path recipe.json
 
 COPY . .
-RUN cargo build --locked --release --bin voicekit-server
+RUN cargo build --locked --release --package voicekit-server --bin voicekit-server
 
 # Mirror espeak-ng-data into EVERY espeak-rs-sys-* build output directory.
 #
