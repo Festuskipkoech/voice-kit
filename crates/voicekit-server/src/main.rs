@@ -14,7 +14,11 @@ const REGISTRY_PATH: &str = "/etc/voicekit/models.toml";
 const MODELS_ROOT: &str = "/models";
 
 #[derive(Parser)]
-#[command(name = "voicekit-server", version, about = "Voicekit WebSocket voice-agent server")]
+#[command(
+    name = "voicekit-server",
+    version,
+    about = "Voicekit WebSocket voice-agent server"
+)]
 struct Cli {
     #[arg(long, default_value = "/data/config.toml")]
     config: String,
@@ -24,6 +28,12 @@ struct Cli {
 
     #[arg(long, default_value = MODELS_ROOT)]
     models_dir: String,
+
+    /// Check the config and the model names in it, then exit. Nothing is
+    /// loaded or started, and the models do not have to be downloaded yet.
+    /// The config-init container uses this to check an existing config.
+    #[arg(long)]
+    check_config: bool,
 }
 
 #[tokio::main]
@@ -36,6 +46,10 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+
+    if cli.check_config {
+        return check_config(&cli);
+    }
 
     let config = Arc::new(Config::from_file(&cli.config).context("loading config")?);
     info!(path = %cli.config, "config loaded");
@@ -61,6 +75,19 @@ async fn main() -> Result<()> {
     );
 
     voicekit_core::server::run(config, paths).await
+}
+
+/// Load the config with the same code the server uses, and make sure every
+/// model it names exists in the registry. A missing setting is reported as
+/// `missing field ...`, exactly as the server would report it at startup.
+fn check_config(cli: &Cli) -> Result<()> {
+    let config = Config::from_file(&cli.config).context("loading config")?;
+    let registry = ModelRegistry::from_file(&cli.registry).context("loading model registry")?;
+    registry
+        .check_config_models(&config)
+        .context("checking the model names in config")?;
+    println!("config ok: {}", cli.config);
+    Ok(())
 }
 
 /// Resolve a registry entry whose engine takes the model directory (STT, TTS).

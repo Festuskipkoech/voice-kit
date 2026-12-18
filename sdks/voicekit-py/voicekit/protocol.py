@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Optional
 
 import numpy as np
-
 
 MIC_SAMPLE_RATE = 16_000  # client -> server: microphone audio
 TTS_SAMPLE_RATE = 24_000  # server -> client: TTS output
@@ -27,10 +25,10 @@ class SessionConfigFrame:
     omitting them causes the server to use its configured defaults.
     """
 
-    system_prompt: Optional[str] = None
-    voice: Optional[str] = None
-    vad_threshold: Optional[float] = None
-    silence_ms: Optional[int] = None
+    system_prompt: str | None = None
+    voice: str | None = None
+    vad_threshold: float | None = None
+    silence_ms: int | None = None
 
     def encode(self) -> str:
         payload: dict = {"type": "session.config"}
@@ -55,6 +53,7 @@ class SessionReadyFrame:
 class SessionErrorFrame:
     message: str
 
+
 # Codec
 def decode_server_text(raw: str) -> SessionReadyFrame | SessionErrorFrame:
     """Parse a JSON text frame from the server."""
@@ -70,6 +69,7 @@ def decode_server_text(raw: str) -> SessionReadyFrame | SessionErrorFrame:
         return SessionErrorFrame(message=obj.get("message", "(no message)"))
     raise ValueError(f"unknown server frame type: {frame_type!r}")
 
+
 def encode_audio(samples: np.ndarray) -> bytes:
     """
     Pack a numpy float32 array of exactly FRAME_SAMPLES values into wire bytes.
@@ -81,6 +81,7 @@ def encode_audio(samples: np.ndarray) -> bytes:
             f"audio frame must be exactly {FRAME_SAMPLES} samples, got {arr.size}"
         )
     return arr.astype("<f4").tobytes()
+
 
 def decode_audio(data: bytes) -> np.ndarray:
     """

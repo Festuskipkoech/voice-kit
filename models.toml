@@ -1,6 +1,6 @@
 # Internal model registry — baked into the Docker image at /etc/voicekit/models.toml.
 # Not operator-editable. SHA256 checksums verified 2026-11-14.
-
+# models.toml
 [models.moonshine-tiny]
 repo = "techy21/voicekit-models"
 path = "moonshine/tiny"
@@ -16,6 +16,20 @@ files = [
 "onnx/decoder_model_merged_quantized.onnx" = "eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367"
 "tokenizer.json" = "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f"
 "tokenizer_config.json" = "edaee394565d428ea98a663ae7209cdcfeefc5585c42d7a570ff7c986df2cd15"
+
+[models.moonshine-small]
+repo = "techy21/voicekit-models"
+path = "moonshine/small"
+files = [
+    "onnx/encoder_model_quantized.onnx",
+    "onnx/decoder_model_merged_quantized.onnx",
+    "tokenizer.json",
+]
+
+[models.moonshine-small.sha256]
+"onnx/encoder_model_quantized.onnx" = "9bb6562667da35c8b6994bd76139528610738a33c1c3fa234024c75a6affa509"
+"onnx/decoder_model_merged_quantized.onnx" = "e821f5579df20da4c139a36f50a5e533c0a183083b95ad6ba80bc052cc17b50e"
+"tokenizer.json" = "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f"
 
 [models.silero-vad]
 repo = "techy21/voicekit-models"

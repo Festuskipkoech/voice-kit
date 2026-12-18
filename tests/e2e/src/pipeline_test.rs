@@ -150,19 +150,21 @@ async fn pipeline_hello_returns_audio() -> Result<()> {
         .with_context(|| format!("registry not found at {}", registry_path.display()))?;
     let models_root: &Path = &models_dir;
 
+    // The model keys come from the config, so the test loads what the config
+    // names. The VAD and the LLM are single files; STT and TTS are folders.
     let vad_path = Arc::new(
         registry
-            .resolve("silero-vad", models_root)
+            .resolve_file(&config.vad.model, models_root, "vad")
             .context("resolving VAD path")?,
     );
     let stt_path = registry
-        .resolve("moonshine-tiny", models_root)
+        .resolve_dir(&config.stt.model, models_root, "stt")
         .context("resolving STT path")?;
     let llm_path = registry
-        .resolve("gemma3-1b-q4", models_root)
+        .resolve_file(&config.llm.model, models_root, "llm")
         .context("resolving LLM path")?;
     let tts_path = registry
-        .resolve("paradee-int8", models_root)
+        .resolve_dir(&config.tts.model, models_root, "tts")
         .context("resolving TTS path")?;
 
     // Build engines once - shared across all sessions via Arc
@@ -172,8 +174,12 @@ async fn pipeline_hello_returns_audio() -> Result<()> {
 
     // Load hello.wav
     let wav_path = env_path("VOICEKIT_HELLO", "fixtures/hello.wav");
-    let samples = load_wav_f32(&wav_path)
+    let mut samples = load_wav_f32(&wav_path)
         .with_context(|| format!("failed to load hello.wav at {}", wav_path.display()))?;
+    // One second of silence after the clip, so the VAD sees the end of the
+    // utterance and hands it to STT even if the recording stops right after
+    // the last word.
+    samples.resize(samples.len() + 16_000, 0.0);
 
     let chunk_size = config.vad.chunk_samples;
     let frames = chunk_samples(&samples, chunk_size);
@@ -236,9 +242,7 @@ async fn pipeline_hello_returns_audio() -> Result<()> {
                 Some(Ok(Message::Binary(b))) => {
                     collected.push(b);
                     // One frame is enough to prove the pipeline ran end-to-end.
-                    if !collected.is_empty() {
-                        break;
-                    }
+                    break;
                 }
                 Some(Ok(Message::Close(_))) | None => break,
                 Some(Ok(_)) => {}
@@ -270,7 +274,7 @@ async fn pipeline_hello_returns_audio() -> Result<()> {
         // length is not a multiple of 4 means bytes_to_pcm would silently drop
         // trailing bytes - that indicates a corrupt or truncated server frame.
         assert!(
-            frame.len() % 4 == 0,
+            frame.len().is_multiple_of(4),
             "frame {i}: byte length {} is not a multiple of 4 - \
              each f32 PCM sample is 4 bytes; trailing bytes indicate \
              a corrupt or truncated frame from the server",

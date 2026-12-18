@@ -68,7 +68,10 @@ fn cmd_setup() -> Result<()> {
 
     copy_template(&dst)?;
 
-    println!("{} Created voicekit.toml from config.template.toml", "ok:".green().bold());
+    println!(
+        "{} Created voicekit.toml from config.template.toml",
+        "ok:".green().bold()
+    );
     println!("    1. Edit voicekit.toml - set your preferred voice, VAD threshold, etc.");
     println!("    2. Run:  voicekit start");
 
@@ -82,7 +85,10 @@ async fn cmd_start(defaults: bool) -> Result<()> {
 
     if defaults {
         copy_template(&config_path)?;
-        println!("{} Wrote default voicekit.toml from config.template.toml", "ok:".green().bold());
+        println!(
+            "{} Wrote default voicekit.toml from config.template.toml",
+            "ok:".green().bold()
+        );
     }
 
     if !config_path.exists() {
@@ -96,9 +102,10 @@ async fn cmd_start(defaults: bool) -> Result<()> {
         );
     }
 
-    let config: Config =
-        toml::from_str(&std::fs::read_to_string(&config_path).context("failed to read voicekit.toml")?)
-            .context("voicekit.toml is invalid")?;
+    let config: Config = toml::from_str(
+        &std::fs::read_to_string(&config_path).context("failed to read voicekit.toml")?,
+    )
+    .context("voicekit.toml is invalid")?;
 
     let registry = ModelRegistry::from_file(&registry_path)?;
 
@@ -169,10 +176,9 @@ fn resolve_single_file(
         .get(key)
         .ok_or_else(|| anyhow::anyhow!("{label} model '{key}' not found in models.toml"))?;
 
-    let file = entry
-        .files
-        .first()
-        .ok_or_else(|| anyhow::anyhow!("{label} model '{key}' has no files listed in models.toml"))?;
+    let file = entry.files.first().ok_or_else(|| {
+        anyhow::anyhow!("{label} model '{key}' has no files listed in models.toml")
+    })?;
 
     let path = entry.abs_path(models_root).join(file);
 

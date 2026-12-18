@@ -26,12 +26,14 @@ import asyncio
 from voicekit import VoicekitClient, SessionConfig
 from voicekit.audio import AudioCapture, AudioPlayer
 
+
 async def main():
     async with VoicekitClient("ws://localhost:8080") as client:
         await client.start_session(SessionConfig())
 
         async with AudioCapture() as cap, AudioPlayer() as player:
             await client.run(on_audio=player.play, capture=cap)
+
 
 asyncio.run(main())
 ```
@@ -65,10 +67,10 @@ configured defaults.
 
 ```python
 SessionConfig(
-    voice="af_heart",        # TTS voice ID
-    system_prompt="...",     # override the LLM system prompt
-    vad_threshold=0.5,       # VAD sensitivity (0-1)
-    silence_ms=800,          # ms of silence before VAD fires
+    voice="af_heart",  # TTS voice ID
+    system_prompt="...",  # override the LLM system prompt
+    vad_threshold=0.5,  # VAD sensitivity (0-1)
+    silence_ms=800,  # ms of silence before VAD fires
 )
 ```
 

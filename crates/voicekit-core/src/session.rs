@@ -22,48 +22,12 @@ use crate::sentence::SentenceBuffer;
 use crate::text_clean;
 use crate::vad::VadEngine;
 
+// Conversation types live in `chat`; re-exported so existing paths still work.
+pub use crate::chat::{Role, Turn};
+
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 const VAD_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Role {
-    User,
-    Assistant,
-}
-
-#[derive(Debug, Clone)]
-pub struct Turn {
-    pub role: Role,
-    pub content: String,
-}
-
-pub fn build_prompt(history: &[Turn], system_prompt: &str) -> String {
-    let mut prompt = String::new();
-
-    if !system_prompt.is_empty() {
-        prompt.push_str(system_prompt);
-        prompt.push_str("\n\n");
-    }
-
-    for turn in history {
-        match turn.role {
-            Role::User => {
-                prompt.push_str("User: ");
-                prompt.push_str(&turn.content);
-                prompt.push('\n');
-            }
-            Role::Assistant => {
-                prompt.push_str("Assistant: ");
-                prompt.push_str(&turn.content);
-                prompt.push('\n');
-            }
-        }
-    }
-
-    prompt.push_str("Assistant:");
-    prompt
-}
 
 #[derive(Debug, Deserialize)]
 struct ClientSessionConfig {
@@ -202,7 +166,7 @@ where
     .await?;
 
     info!(
-        voice         = %resolved.voice,
+        voice = %resolved.voice,
         silence_ms    = resolved.silence_ms,
         vad_threshold = resolved.vad_threshold,
         prompt_len    = resolved.system_prompt.len(),
@@ -292,34 +256,33 @@ where
         }
         info!(transcript = %transcript, "utterance transcribed");
 
-        history.push(Turn {
-            role: Role::User,
-            content: transcript.clone(),
-        });
-
-        let prompt = build_prompt(&history, &session_cfg.system_prompt);
+        history.push(Turn::user(transcript));
         debug!(turns = history.len(), "LLM generating");
 
         let cancel = CancellationToken::new();
         let (tx, mut rx) = mpsc::channel::<String>(64);
 
+        // The engine gets the conversation, not a finished prompt string: it
+        // owns the chat template, which depends on the model.
         let llm_handle = {
             let llm_ref = Arc::clone(&llm);
             let cancel_check = cancel.clone();
+            let system = session_cfg.system_prompt.clone();
+            let turns = history.clone();
             tokio::task::spawn_blocking(move || {
                 if cancel_check.is_cancelled() {
                     return Ok(());
                 }
-                llm_ref.generate(&prompt, tx)
+                llm_ref.generate(&system, &turns, tx)
             })
         };
 
-        let mut sentence_buf = SentenceBuffer::new();
+        let mut sentence_buf = SentenceBuffer::with_first_clause(config.llm.first_chunk_min_chars);
         let mut full_response = String::new();
         let mut socket_broken = false;
         let mut token_count = 0usize;
 
-        while let Some(token) = rx.recv().await {
+        'tokens: while let Some(token) = rx.recv().await {
             token_count += 1;
             if token_count == 1 {
                 trace!("LLM first token received");
@@ -328,28 +291,38 @@ where
 
             for sentence in sentence_buf.push(&token) {
                 trace!(sentence = %sentence, "TTS dispatch");
-                if let Err(e) =
-                    synthesize_and_send(&tts, &sentence, &session_cfg.voice, &mut ws, &cancel).await
+                if let Flow::Stop =
+                    speak(&tts, &sentence, &session_cfg.voice, &mut ws, &cancel).await?
                 {
-                    warn!("TTS/send failed: {e}");
-                    cancel.cancel();
                     socket_broken = true;
-                    break;
+                    break 'tokens;
                 }
                 trace!("TTS audio chunk sent");
             }
-
-            if socket_broken {
-                break;
-            }
         }
+
+        // Drop the receiver BEFORE waiting for the LLM thread. If we stopped
+        // reading early (the socket broke), the engine may be blocked sending
+        // into a full channel; closing it is what lets it return. Waiting
+        // while still holding the receiver would hang this task forever and
+        // keep the shared model locked for every other session.
+        drop(rx);
 
         info!(response = %full_response, "LLM raw response");
 
-        match llm_handle.await {
+        let llm_result = llm_handle.await;
+
+        if socket_broken {
+            return Ok(());
+        }
+
+        match llm_result {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
-                warn!("LLM error on turn, skipping: {e}");
+                warn!("LLM error on turn, skipping: {e:#}");
+                // The user turn was never answered. Leaving it in history
+                // would stack consecutive user turns on every later attempt.
+                history.pop();
                 continue;
             }
             Err(e) => return Err(anyhow::anyhow!("LLM task panicked: {e}")),
@@ -357,27 +330,17 @@ where
 
         debug!(tokens = token_count, "LLM generation complete");
 
-        if socket_broken {
-            return Ok(());
-        }
-
         if let Some(tail) = sentence_buf.flush() {
             debug!(tail = %tail, "TTS flush remainder");
-            if !cancel.is_cancelled() {
-                if let Err(e) =
-                    synthesize_and_send(&tts, &tail, &session_cfg.voice, &mut ws, &cancel).await
-                {
-                    warn!("final TTS/send failed: {e}");
-                    return Ok(());
-                }
-                trace!("final TTS audio chunk sent");
+            if let Flow::Stop = speak(&tts, &tail, &session_cfg.voice, &mut ws, &cancel).await? {
+                return Ok(());
             }
+            trace!("final TTS audio chunk sent");
         }
 
-        history.push(Turn {
-            role: Role::Assistant,
-            content: full_response,
-        });
+        // Keep emoji out of the history: the model reads its own earlier
+        // replies, and emoji it sees there make it write more of them.
+        history.push(Turn::assistant(text_clean::strip_emoji(&full_response)));
     }
 }
 
@@ -398,7 +361,7 @@ where
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Skip);
     heartbeat.tick().await;
 
-    let outcome = loop {
+    loop {
         tokio::select! {
             biased;
 
@@ -451,9 +414,50 @@ where
                 }
             }
         }
-    };
+    }
+}
 
-    outcome
+/// Why speaking one sentence failed. The distinction matters: a sentence the
+/// synthesizer cannot handle must not end the whole session, a dead socket must.
+enum SpeakError {
+    /// The synthesizer returned an error for this sentence. Skippable.
+    Tts(anyhow::Error),
+    /// Writing to the client failed. The session is over.
+    Socket(anyhow::Error),
+    /// The synthesis task panicked. Not recoverable.
+    Panicked(anyhow::Error),
+}
+
+enum Flow {
+    Continue,
+    Stop,
+}
+
+/// Speak one sentence and decide what the session does next.
+/// Only a panic is returned as `Err`.
+async fn speak<S>(
+    tts: &Arc<dyn TtsEngine>,
+    sentence: &str,
+    voice: &str,
+    ws: &mut WebSocketStream<S>,
+    cancel: &CancellationToken,
+) -> Result<Flow>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
+{
+    match synthesize_and_send(tts, sentence, voice, ws, cancel).await {
+        Ok(()) => Ok(Flow::Continue),
+        Err(SpeakError::Tts(e)) => {
+            warn!(sentence = %sentence, "TTS failed, skipping this sentence: {e:#}");
+            Ok(Flow::Continue)
+        }
+        Err(SpeakError::Socket(e)) => {
+            warn!("send failed, ending session: {e:#}");
+            cancel.cancel();
+            Ok(Flow::Stop)
+        }
+        Err(SpeakError::Panicked(e)) => Err(e),
+    }
 }
 
 async fn synthesize_and_send<S>(
@@ -462,7 +466,7 @@ async fn synthesize_and_send<S>(
     voice: &str,
     ws: &mut WebSocketStream<S>,
     cancel: &CancellationToken,
-) -> Result<()>
+) -> std::result::Result<(), SpeakError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
 {
@@ -482,7 +486,8 @@ where
     let voice = voice.to_string();
     let audio = tokio::task::spawn_blocking(move || tts_ref.synthesize(&cleaned, &voice))
         .await
-        .map_err(|e| anyhow::anyhow!("TTS task panicked: {e}"))??;
+        .map_err(|e| SpeakError::Panicked(anyhow::anyhow!("TTS task panicked: {e}")))?
+        .map_err(SpeakError::Tts)?;
 
     if cancel.is_cancelled() {
         return Ok(());
@@ -490,12 +495,14 @@ where
 
     ws.send(Message::Binary(pcm_to_bytes(&audio)))
         .await
-        .map_err(|e| anyhow::anyhow!("socket send failed: {e}"))
+        .map_err(|e| SpeakError::Socket(anyhow::anyhow!("socket send failed: {e}")))
 }
 
 pub fn bytes_to_pcm(data: &[u8]) -> Vec<f32> {
-    data.chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    data.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
         .collect()
 }
 

@@ -180,13 +180,28 @@ function connect() {
   ws.binaryType = "arraybuffer";
 
   ws.onopen = () => {
-    transition(STATE.IDLE);
+      ws.send(JSON.stringify({ type: "session.config" }));
+      // stay in CONNECTING - wait for session.ready before going IDLE
   };
 
   ws.onmessage = (ev) => {
-    if (ev.data instanceof ArrayBuffer) {
-      handleAudio(ev.data);
-    }
+      if (ev.data instanceof ArrayBuffer) {
+          handleAudio(ev.data);
+          return;
+      }
+
+      // handle text frames from the server
+      try {
+          const frame = JSON.parse(ev.data);
+          if (frame.type === "session.ready") {
+              transition(STATE.IDLE);
+          } else if (frame.type === "session.error") {
+              appendSystem(`Server error: ${frame.message}`);
+              disconnect();
+          }
+      } catch (e) {
+          console.warn("unparseable text frame", ev.data);
+      }
   };
 
   ws.onerror = () => {

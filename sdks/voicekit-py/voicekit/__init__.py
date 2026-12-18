@@ -1,37 +1,27 @@
 """
-Voicekit Python SDK.
-
-Public API::
-
-    from voicekit import VoicekitClient, SessionConfig
-    from voicekit.audio import AudioCapture, AudioPlayer
-    from voicekit.exceptions import (
-        VoicekitError,
-        HandshakeError,
-        PolicyError,
-        ProtocolError,
-        NotConnectedError,
-    )
+voicekit - Python SDK for the Voicekit voice-agent server.
 """
 
 from .client import VoicekitClient
-from .protocol import SessionConfigFrame as SessionConfig
 from .exceptions import (
-    VoicekitError,
     HandshakeError,
+    NotConnectedError,
     PolicyError,
     ProtocolError,
-    NotConnectedError,
+    VoicekitError,
 )
+from .protocol import SessionConfigFrame
+
+# Public alias - SessionConfig is the name consumers import
+SessionConfig = SessionConfigFrame
 
 __all__ = [
-    "VoicekitClient",
-    "SessionConfig",
-    "VoicekitError",
     "HandshakeError",
+    "NotConnectedError",
     "PolicyError",
     "ProtocolError",
-    "NotConnectedError",
+    "SessionConfig",
+    "SessionConfigFrame",
+    "VoicekitClient",
+    "VoicekitError",
 ]
-
-__version__ = "0.1.0"

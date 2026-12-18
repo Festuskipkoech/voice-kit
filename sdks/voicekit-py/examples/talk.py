@@ -12,7 +12,7 @@ import asyncio
 
 import numpy as np
 
-from voicekit import VoicekitClient, SessionConfig
+from voicekit import SessionConfig, VoicekitClient
 from voicekit.audio import AudioCapture, AudioPlayer
 
 # RMS energy threshold to distinguish speech from background noise.
@@ -67,21 +67,28 @@ async def run(url: str, voice: str | None) -> None:
                 """
                 Play each incoming audio frame and keep the status line updated
                 so the user knows when the server is responding.
+
+                Checks current state on every new frame so the status line is
+                correct at the start of each response, not just the first.
                 """
-                first_frame = True
+                nonlocal current_state
 
                 async for frame in client.receive_audio():
-                    if first_frame:
-                        first_frame = False
-                        # Move to a new line so the response text has its own row.
+                    if current_state != "speaking_ai":
+                        # New response starting - print newline so the
+                        # response status gets its own row.
                         print()
                         _status("speaking   ...")
+                        current_state = "speaking_ai"
 
                     await player.play(frame)
 
                 # Back to idle after the server finishes this response.
                 print()
                 _status("listening  (speak now, Ctrl-C to stop)")
+                current_state = "listening"
+
+            current_state = "listening"
 
             try:
                 await asyncio.gather(send_loop(), recv_loop())

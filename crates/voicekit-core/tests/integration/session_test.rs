@@ -14,11 +14,13 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
-use tokio_tungstenite::{accept_async, connect_async};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{accept_async, connect_async};
 
 use voicekit_core::config::Config;
-use voicekit_core::engines::{build_llm, build_stt, build_tts, build_vad, LlmEngine, SttEngine, TtsEngine};
+use voicekit_core::engines::{
+    LlmEngine, SttEngine, TtsEngine, build_llm, build_stt, build_tts, build_vad,
+};
 use voicekit_core::registry::ModelRegistry;
 use voicekit_core::session::{bytes_to_pcm, pcm_to_bytes, run_session};
 
@@ -29,9 +31,9 @@ fn env_path(var: &str, default: &str) -> PathBuf {
 }
 
 struct Engines {
-    stt:      Arc<dyn SttEngine>,
-    llm:      Arc<dyn LlmEngine>,
-    tts:      Arc<dyn TtsEngine>,
+    stt: Arc<dyn SttEngine>,
+    llm: Arc<dyn LlmEngine>,
+    tts: Arc<dyn TtsEngine>,
     vad_path: Arc<PathBuf>,
 }
 
@@ -46,19 +48,30 @@ fn fixture_config() -> Config {
 
 fn shared_engines() -> &'static Engines {
     ENGINES.get_or_init(|| {
-        let config     = fixture_config();
-        let registry   = ModelRegistry::from_file(env_path("VOICEKIT_REGISTRY", "models.toml")).expect("registry");
+        let config = fixture_config();
+        let registry = ModelRegistry::from_file(env_path("VOICEKIT_REGISTRY", "models.toml"))
+            .expect("registry");
         let models_dir = env_path("VOICEKIT_MODELS_DIR", "/models");
 
-        let vad_path = Arc::new(registry.resolve(&config.vad.model, &models_dir).expect("resolve vad path"));
-        let stt_path = registry.resolve(&config.stt.model, &models_dir).expect("resolve stt path");
-        let llm_path = registry.resolve(&config.llm.model, &models_dir).expect("resolve llm path");
-        let tts_path = registry.resolve(&config.tts.model, &models_dir).expect("resolve tts path");
+        let vad_path = Arc::new(
+            registry
+                .resolve_file(&config.vad.model, &models_dir, "vad")
+                .expect("resolve vad path"),
+        );
+        let stt_path = registry
+            .resolve_dir(&config.stt.model, &models_dir, "stt")
+            .expect("resolve stt path");
+        let llm_path = registry
+            .resolve_file(&config.llm.model, &models_dir, "llm")
+            .expect("resolve llm path");
+        let tts_path = registry
+            .resolve_dir(&config.tts.model, &models_dir, "tts")
+            .expect("resolve tts path");
 
         Engines {
-            stt:      Arc::from(build_stt(&config.stt, &stt_path).expect("build_stt")),
-            llm:      Arc::from(build_llm(&config.llm, &llm_path).expect("build_llm")),
-            tts:      Arc::from(build_tts(&config.tts, &tts_path).expect("build_tts")),
+            stt: Arc::from(build_stt(&config.stt, &stt_path).expect("build_stt")),
+            llm: Arc::from(build_llm(&config.llm, &llm_path).expect("build_llm")),
+            tts: Arc::from(build_tts(&config.tts, &tts_path).expect("build_tts")),
             vad_path,
         }
     })
@@ -76,11 +89,15 @@ fn hello_wav_pcm() -> Vec<f32> {
         .collect()
 }
 
-async fn handshake(client: &mut tokio_tungstenite::WebSocketStream<
-    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
->) {
+async fn handshake(
+    client: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) {
     client
-        .send(Message::Text(r#"{"type":"session.config"}"#.to_string().into()))
+        .send(Message::Text(
+            r#"{"type":"session.config"}"#.to_string().into(),
+        ))
         .await
         .expect("send session.config");
 
@@ -103,10 +120,10 @@ async fn spawn_server(config: Arc<Config>) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
 
-    let engines  = shared_engines();
-    let stt      = Arc::clone(&engines.stt);
-    let llm      = Arc::clone(&engines.llm);
-    let tts      = Arc::clone(&engines.tts);
+    let engines = shared_engines();
+    let stt = Arc::clone(&engines.stt);
+    let llm = Arc::clone(&engines.llm);
+    let tts = Arc::clone(&engines.tts);
     let vad_path = Arc::clone(&engines.vad_path);
 
     tokio::spawn(async move {
@@ -176,7 +193,10 @@ async fn real_pipeline_produces_audio() {
     assert!(!samples.is_empty(), "received empty audio frame");
 
     let energy: f32 = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
-    assert!(energy > 1e-6, "audio frame is silent (energy = {energy:.2e})");
+    assert!(
+        energy > 1e-6,
+        "audio frame is silent (energy = {energy:.2e})"
+    );
 
     client.send(Message::Close(None)).await.ok();
 }

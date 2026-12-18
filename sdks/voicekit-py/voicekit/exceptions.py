@@ -2,6 +2,7 @@
 Exceptions raised by the Voicekit SDK.
 """
 
+
 class VoicekitError(Exception):
     """Base class for all Voicekit SDK errors."""
 

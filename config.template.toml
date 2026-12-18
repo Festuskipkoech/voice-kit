@@ -1,3 +1,5 @@
+# config.template.toml
+
 [server]
 host = "0.0.0.0"
 port = 8080
@@ -11,18 +13,27 @@ allow_vad_override = false
 [vad]
 model = "silero-vad"
 threshold = 0.5
-silence_ms = 800
+silence_ms = 600
 chunk_samples = 512
 
 [stt]
 provider = "moonshine"
-model = "moonshine-tiny"
+model = "moonshine-small"
 
 [llm]
 provider = "llamacpp"
 model = "gemma3-1b-q4"
 context_size = 2048
 system_prompt = "You are a helpful voice assistant. Respond in plain spoken English only. No markdown, no bullet points, no emoji. Keep answers short and conversational."
+temperature = 0.8
+top_k = 40
+top_p = 0.95
+seed = 42
+max_new_tokens = 256
+max_history_tokens = 1200
+n_threads = 2
+n_threads_batch = 4
+first_chunk_min_chars = 30
 
 [tts]
 provider = "paradee"

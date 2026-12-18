@@ -14,12 +14,12 @@ AudioPlayer   - buffers received f32 frames in an asyncio.Queue and drains
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
+from typing import Self
 
 import numpy as np
 import sounddevice as sd
 
-from .protocol import MIC_SAMPLE_RATE, TTS_SAMPLE_RATE, FRAME_SAMPLES
+from .protocol import FRAME_SAMPLES, MIC_SAMPLE_RATE, TTS_SAMPLE_RATE
 
 
 class AudioCapture:
@@ -35,18 +35,18 @@ class AudioCapture:
 
     def __init__(
         self,
-        device: Optional[int | str] = None,
+        device: int | str | None = None,
         queue_maxsize: int = 64,
     ) -> None:
         self._device = device
         self._queue_maxsize = queue_maxsize
-        self._queue: asyncio.Queue[Optional[np.ndarray]] = asyncio.Queue(
+        self._queue: asyncio.Queue[np.ndarray | None] = asyncio.Queue(
             maxsize=queue_maxsize
         )
-        self._stream: Optional[sd.InputStream] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._stream: sd.InputStream | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
 
-    async def __aenter__(self) -> "AudioCapture":
+    async def __aenter__(self) -> Self:
         self._loop = asyncio.get_running_loop()
         self._stream = sd.InputStream(
             samplerate=MIC_SAMPLE_RATE,
@@ -77,7 +77,7 @@ class AudioCapture:
         assert self._loop is not None
         self._loop.call_soon_threadsafe(self._queue.put_nowait, frame)
 
-    def __aiter__(self) -> "AudioCapture":
+    def __aiter__(self) -> AudioCapture:
         return self
 
     async def __anext__(self) -> np.ndarray:
@@ -92,7 +92,7 @@ class AudioPlayer:
     Plays audio frames received from the server.
 
     Frames are enqueued by play() and written to the output stream by a
-    single background task.  This prevents concurrent stream.write() calls
+    single background task. This prevents concurrent stream.write() calls
     (which cause ALSA mmap errors) and absorbs network bursts without
     stalling the event loop.
 
@@ -105,17 +105,17 @@ class AudioPlayer:
 
     def __init__(
         self,
-        device: Optional[int | str] = None,
+        device: int | str | None = None,
         queue_maxsize: int = 128,
     ) -> None:
         self._device = device
-        self._queue: asyncio.Queue[Optional[np.ndarray]] = asyncio.Queue(
+        self._queue: asyncio.Queue[np.ndarray | None] = asyncio.Queue(
             maxsize=queue_maxsize
         )
-        self._stream: Optional[sd.OutputStream] = None
-        self._writer_task: Optional[asyncio.Task] = None
+        self._stream: sd.OutputStream | None = None
+        self._writer_task: asyncio.Task | None = None
 
-    async def __aenter__(self) -> "AudioPlayer":
+    async def __aenter__(self) -> Self:
         self._stream = sd.OutputStream(
             samplerate=TTS_SAMPLE_RATE,
             channels=1,
@@ -145,12 +145,11 @@ class AudioPlayer:
             samples = await self._queue.get()
             if samples is None:
                 break
-            await loop.run_in_executor(
-                None, self._stream.write, samples.astype(np.float32)
-            )
+            # frames are already float32; write directly without reallocation
+            await loop.run_in_executor(None, self._stream.write, samples)
 
     async def play(self, samples: np.ndarray) -> None:
-        """Enqueue samples for playback.  Returns immediately."""
+        """Enqueue samples for playback. Returns immediately."""
         if self._stream is None:
             raise RuntimeError("AudioPlayer is not open")
         await self._queue.put(samples)

@@ -14,72 +14,8 @@ use voicekit_core::config::{
     Config, LlmConfig, ServerConfig, SessionPolicy, SttConfig, TtsConfig, VadConfig,
 };
 use voicekit_core::engines::{LlmEngine, SttEngine, TtsEngine};
-use voicekit_core::session::{Role, Turn, build_prompt, bytes_to_pcm, pcm_to_bytes, run_session};
+use voicekit_core::session::{bytes_to_pcm, pcm_to_bytes, run_session};
 use voicekit_core::vad::{CHUNK_SAMPLES, VadEngine};
-
-// build_prompt
-
-#[test]
-fn build_prompt_empty_history_no_system_prompt() {
-    assert_eq!(build_prompt(&[], ""), "Assistant:");
-}
-
-#[test]
-fn build_prompt_system_prompt_prepended() {
-    assert_eq!(
-        build_prompt(&[], "You are a helpful voice assistant."),
-        "You are a helpful voice assistant.\n\nAssistant:"
-    );
-}
-
-#[test]
-fn build_prompt_single_user_turn() {
-    let h = vec![Turn {
-        role: Role::User,
-        content: "hello".to_string(),
-    }];
-    assert_eq!(build_prompt(&h, ""), "User: hello\nAssistant:");
-}
-
-#[test]
-fn build_prompt_multi_turn_interleaving() {
-    let h = vec![
-        Turn {
-            role: Role::User,
-            content: "hello".to_string(),
-        },
-        Turn {
-            role: Role::Assistant,
-            content: "Hi there.".to_string(),
-        },
-        Turn {
-            role: Role::User,
-            content: "what time is it".to_string(),
-        },
-    ];
-    assert_eq!(
-        build_prompt(&h, "Be brief."),
-        "Be brief.\n\nUser: hello\nAssistant: Hi there.\nUser: what time is it\nAssistant:"
-    );
-}
-
-#[test]
-fn build_prompt_empty_system_prompt_leaves_no_blank_line() {
-    let result = build_prompt(&[], "");
-    assert!(
-        !result.starts_with('\n'),
-        "prompt must not start with a blank line"
-    );
-}
-
-#[test]
-fn build_prompt_empty_turn_content_does_not_panic() {
-    let h = vec![Turn {
-        role: Role::User,
-        content: String::new(),
-    }];
-    assert_eq!(build_prompt(&h, ""), "User: \nAssistant:");
-}
 
 // PCM conversion
 
@@ -105,7 +41,7 @@ fn bytes_to_pcm_empty_input() {
 
 #[test]
 fn bytes_to_pcm_ignores_incomplete_tail() {
-    assert_eq!(bytes_to_pcm(&vec![0u8; 9]).len(), 2);
+    assert_eq!(bytes_to_pcm(&[0u8; 9]).len(), 2);
 }
 
 #[test]
@@ -135,7 +71,12 @@ struct MockLlm {
     tokens: Vec<&'static str>,
 }
 impl LlmEngine for MockLlm {
-    fn generate(&self, _prompt: &str, tx: tokio::sync::mpsc::Sender<String>) -> Result<()> {
+    fn generate(
+        &self,
+        _system: &str,
+        _history: &[voicekit_core::chat::Turn],
+        tx: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<()> {
         for &tok in &self.tokens {
             if tx.blocking_send(tok.to_string()).is_err() {
                 break;
@@ -147,7 +88,12 @@ impl LlmEngine for MockLlm {
 
 struct FailingLlm;
 impl LlmEngine for FailingLlm {
-    fn generate(&self, _prompt: &str, _tx: tokio::sync::mpsc::Sender<String>) -> Result<()> {
+    fn generate(
+        &self,
+        _system: &str,
+        _history: &[voicekit_core::chat::Turn],
+        _tx: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<()> {
         Err(anyhow::anyhow!("simulated LLM failure"))
     }
 }
@@ -218,6 +164,7 @@ fn test_config() -> Arc<Config> {
             model: String::new(),
             system_prompt: "test".to_string(),
             context_size: 2048,
+            ..Default::default()
         },
         tts: TtsConfig {
             provider: "mock".to_string(),

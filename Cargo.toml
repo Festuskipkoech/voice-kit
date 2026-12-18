@@ -5,6 +5,7 @@ members = [
     "crates/voicekit-core",
     "crates/voicekit-server",
     "crates/voicekit-cli",
+    "crates/voicekit-probe",
     "tests/e2e",
 ]
 resolver = "2"
@@ -24,6 +25,6 @@ tokio-util = { version = "0.7" }
 serde = { version = "1.0.229", features = ["derive"] }
 markdown-strip = "0.1"
 rehuman = "0.2.0"
-toml = "1.2.0+spec-1.1.0"
+toml = "1.2.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

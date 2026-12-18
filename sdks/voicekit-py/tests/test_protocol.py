@@ -96,3 +96,18 @@ class TestAudioCodec:
         samples = [0.0] * FRAME_SAMPLES
         wire = encode_audio(samples)
         assert len(wire) == FRAME_BYTES
+
+    def test_decode_exact_frame_size(self):
+        """Decoding exactly FRAME_BYTES must yield exactly FRAME_SAMPLES values."""
+        wire = np.zeros(FRAME_SAMPLES, dtype=np.float32).tobytes()
+        decoded = decode_audio(wire)
+        assert decoded.shape == (FRAME_SAMPLES,)
+
+    def test_encode_coerces_dtype(self):
+        """int16 input (a realistic mic format) must be accepted and coerced."""
+        # int16 range mapped to roughly [-1, 1] float range
+        samples_int = np.zeros(FRAME_SAMPLES, dtype=np.int16)
+        wire = encode_audio(samples_int)
+        assert len(wire) == FRAME_BYTES
+        decoded = decode_audio(wire)
+        assert decoded.dtype == np.float32

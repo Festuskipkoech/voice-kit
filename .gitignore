@@ -1,33 +1,36 @@
 # Models - never commit weights
-models/
-/target
-/voicekit-data
+/models/
 *.gguf
 *.onnx
+
+# Operator data generated at runtime
+/voicekit-data/
 
 # Environment
 .env
 
 # Rust build output
 target/
-Cargo.lock
+
+# Developer-local config and outputs
+config.local.toml
+probe-out/
+run.log
 
 # macOS
 .DS_Store
-
-config.local.toml
 
 # Editor
 .vscode/
 .idea/
 *.swp
 
-run.log
-
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
+*.so
+*.pyd
 .venv/
 dist/
 uv.lock
